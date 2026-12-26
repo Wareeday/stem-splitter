@@ -117,7 +117,7 @@ def test_vocal_model_help_and_custom_filename(monkeypatch, capsys, tmp_path):
 
     def check_model(self, job, progress):
         assert job.vocal_model == "custom.ckpt"
-        return SimpleNamespace(residual_db=0, stems={})
+        return SimpleNamespace(residual_db=0, stems={}, clipped=[])
 
     monkeypatch.setattr(eng.Engine, "run", check_model)
     assert eng.main([str(tmp_path / "song.wav"), "--vocal-model", "custom.ckpt"]) == 0
@@ -464,6 +464,39 @@ def test_save_as_asks_before_replacing_a_file_the_dialog_did_not_see(monkeypatch
     name = "new.wav"                            # nothing to replace
     window.save_stem(track)
     assert (tmp_path / "new.flac").exists() and len(asked) == 3
+
+
+def test_will_clip_only_for_fixed_point_formats():
+    x = np.array([[0.5, -1.2]], np.float32)
+    assert eng.will_clip(x, "WAV 16-bit")
+    assert eng.will_clip(x, "FLAC 24-bit")
+    assert not eng.will_clip(x, "WAV 32-bit float")
+    assert not eng.will_clip(np.zeros((2, 0), np.float32), "WAV 16-bit")
+    assert "vocals" in eng.clipping_warning(["vocals"])
+    assert "32-bit float" in eng.clipping_warning(["vocals"])
+
+
+def test_save_as_tells_when_the_stem_was_clipped(monkeypatch, window, tmp_path):
+    from PySide6.QtWidgets import QFileDialog
+    from stemsplitter.widgets import Track
+    stem = tmp_path / "stem.wav"
+    x = np.array([[1.2, -0.5]], np.float32)
+    sf.write(str(stem), x.T, 48000, subtype="FLOAT")
+    track = Track(window.timeline, "vocals", stem)
+    monkeypatch.setattr(QFileDialog, "getSaveFileName",
+                        lambda *a: (str(tmp_path / "vocals.wav"), "WAV 24-bit (*.wav)"))
+    window.save_stem(track)
+    assert "Clipped in the saved format: vocals" in window.notice.text()
+    assert "32-bit float" in window.notice.text()
+
+
+def test_finished_split_tells_when_stems_were_clipped(window, song):
+    window.add_files([song])
+    window.running_indices = [0]
+    res = eng.Result(clipped=["vocals", "drums"], residual_db=-40.0)
+    window._on_done(0, res)
+    assert "Clipped in the saved format: vocals, drums" in window.notice.text()
+    assert "32-bit float" in window.notice.text()
 
 
 def test_export_all_checks_every_conflict_before_copying(window, tmp_path, monkeypatch):
