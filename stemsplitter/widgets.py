@@ -36,6 +36,10 @@ _SHIFT_KEYS = (
     Qt.Key_Exclam, Qt.Key_At, Qt.Key_NumberSign, Qt.Key_Dollar, Qt.Key_Percent,
     Qt.Key_AsciiCircum, Qt.Key_Ampersand, Qt.Key_Asterisk, Qt.Key_ParenLeft,
 )
+# As in GarageBand, Return also goes to the start and C also loops.
+START_KEYS = (Qt.Key_Home, Qt.Key_Return, Qt.Key_Enter)
+LOOP_KEYS = (Qt.Key_L, Qt.Key_C)
+PLAYER_KEYS = (Qt.Key_Space, Qt.Key_Left, Qt.Key_Right, *START_KEYS, *LOOP_KEYS)
 
 
 def track_key(e) -> tuple[int, bool] | None:
@@ -969,7 +973,7 @@ class SongList(QListWidget):
             self.remove_requested.emit()
         elif e.modifiers() & Qt.AltModifier and e.key() in (Qt.Key_Up, Qt.Key_Down):
             self.move_current(1 if e.key() == Qt.Key_Down else -1)
-        elif e.key() in (Qt.Key_Space, Qt.Key_Left, Qt.Key_Right) or track_key(e) is not None:
-            e.ignore()          # the window plays, seeks and toggles tracks with these
+        elif e.key() in PLAYER_KEYS or track_key(e) is not None:
+            e.ignore()          # these are for the window
         else:
             super().keyPressEvent(e)
