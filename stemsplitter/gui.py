@@ -1042,8 +1042,8 @@ class MainWindow(QMainWindow):
         self.overviews.forget(res.stems.values())
         s.result = res
         s.mix = {}
-        self._save_earlier_splits()
         s.set("done", "")
+        self._save_earlier_splits()
         self._refresh_item(i)
         self.log_view.appendPlainText(f"{s.path.name}: leftover {res.residual_db:.0f} dB relative to the song")
         if res.clipped:
