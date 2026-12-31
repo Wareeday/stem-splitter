@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+import json
 import logging
 import os
 import re
@@ -151,7 +152,7 @@ class Worker(QObject):
 @dataclass
 class SongEntry:
     path: Path
-    state: str = "new"      # new, waiting, running, done, failed, cancelled
+    state: str = "new"      # new, waiting, running, done, unavailable, failed, cancelled
     status: str = ""
     length: str = ""        # once measured
     music: Music = Music(None)
@@ -325,6 +326,7 @@ class MainWindow(QMainWindow):
 
         self._build_ui()
         self._restore_settings()
+        self._restore_earlier_splits()
         self.device_label.setText(eng.Engine.device_info())
         # A loaded model fills much of the graphics memory, which games and other music software need.
         self.idle_timer = QTimer(self); self.idle_timer.setSingleShot(True)
@@ -782,6 +784,41 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, tr("The output folder can't be opened"), f"{self.out_dir}\n{e.strerror or e}")
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.out_dir)))
+
+        def _save_earlier_splits(self):
+        saved = [
+            {"path": str(s.path), "folder": str(s.folder) if s.folder else None,
+             "result": s.result.to_dict()}
+            for s in self.songs if s.result and s.state in ("done", "unavailable")
+        ]
+        self.settings.setValue("earlier_splits", json.dumps(saved))
+
+    def _restore_earlier_splits(self):
+        try:
+            saved = json.loads(self.settings.value("earlier_splits", "[]") or "[]")
+        except (TypeError, ValueError):
+            return
+        for entry in saved if isinstance(saved, list) else []:
+            try:
+                song = SongEntry(Path(entry["path"]))
+                song.result = eng.Result.from_dict(entry["result"])
+                song.folder = Path(entry["folder"]) if entry.get("folder") else None
+            except (KeyError, TypeError, ValueError):
+                continue
+            song.state = "unavailable" if song.result.missing else "done"
+            if song.state == "unavailable":
+                song.status = tr("Stems missing")
+            self.songs.append(song)
+            item = QListWidgetItem()
+            item.setData(SONG, song)
+            item.setToolTip(str(song.path))
+            self.queue.addItem(item)
+            self.overviews.request(song.path)
+            for stem in song.result.stems.values():
+                if stem.is_file():
+                    self.overviews.request(stem)
+        if self.songs:
+            self.queue.setCurrentRow(0)
 
     # -- song list --------------------------------------------------------------------
     def pick_files(self):
@@ -1617,6 +1654,7 @@ def main():
     if os.name == "nt":
         try:
             import ctypes
+import json
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("StemSplitter.App")
         except Exception:
             pass
