@@ -715,10 +715,10 @@ class TrackHeader(QWidget):
     def __init__(self, name: str, path: Path | None, child: bool):
         super().__init__()
         self.name, self.path, self.child = name, path, child
-        self.dimmed = path is None
+        self.dimmed = path is None or not path.is_file()
         self._press: QPoint | None = None
         self.setFixedWidth(self.WIDTH)
-        if path:
+        if path and path.is_file():
             self.setCursor(Qt.OpenHandCursor)
 
     def paintEvent(self, _):
@@ -734,7 +734,7 @@ class TrackHeader(QWidget):
         p.fillRect(QRect(w - 1, 0, 1, h), QColor(EDGE))
 
     def mousePressEvent(self, e):
-        if e.button() == Qt.LeftButton and self.path:
+        if e.button() == Qt.LeftButton and self.path and self.path.is_file():
             self._press = e.position().toPoint()
 
     def mouseReleaseEvent(self, _):
@@ -803,10 +803,13 @@ class Track(QWidget):
         inner.setSpacing(8)
         inner.addLayout(text, 1); inner.addWidget(self.meter)
 
-        if path is None:
+        if path is None or not path.is_file():
             for w in (self.mute, self.solo, self.fader, self.readout, self.meter, self.note):
                 w.hide()
             self.title.setObjectName("soft")
+            if path is not None:
+                self.note.setText(tr("Missing"))
+                self.note.show()
         elif full:
             self.mute.setChecked(True)          # its parts are playing already
         self.mute.toggled.connect(self.changed)
@@ -839,7 +842,7 @@ class Track(QWidget):
         self.changed.emit()
 
     def contextMenuEvent(self, e):
-        if not self.path:
+        if not self.path or not self.path.is_file():
             return
         menu = QMenu(self)
         if self.name != "original":
@@ -910,6 +913,8 @@ class SongDelegate(QStyledItemDelegate):
         elif s.state == "done":
             right = tr("{n} stems", n=len(s.result.stems) - len(s.result.full_stems))
             color = METER[0]
+        elif s.state == "unavailable":
+            right, color = tr("Stems missing"), WARNING
         elif s.state == "failed":
             right, color = tr("Failed"), WARNING
         p.setPen(QColor(SOFT))
