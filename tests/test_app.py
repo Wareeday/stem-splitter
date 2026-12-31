@@ -2584,3 +2584,54 @@ def test_the_selected_song_is_measured_before_the_others(window):
     go.set()
     wait_for(lambda: not loader.pending)
     assert order == ["a", "d", "b", "c"]
+
+def test_result_round_trips_through_json(tmp_path):
+    import json
+    import math
+
+    stem = tmp_path / "vocals.wav"
+    stem.write_bytes(b"x")
+    result = eng.Result({"vocals": stem}, {"vocals"}, 44100)
+    restored = eng.Result.from_dict(json.loads(json.dumps(result.to_dict())))
+    assert restored.stems == {"vocals": stem}
+    assert restored.full_stems == {"vocals"}
+    assert restored.sample_rate == 44100
+    assert math.isnan(restored.residual_db)  # NaN survives as JSON null
+    assert not restored.missing
+
+
+def test_result_reports_missing_stems(tmp_path):
+    result = eng.Result({"vocals": tmp_path / "gone.wav"}, set(), 44100)
+    assert result.missing
+    assert result.missing_stems == ["vocals"]
+
+
+def test_earlier_splits_restore_on_startup(window, tmp_path, monkeypatch):
+    import json
+
+    from stemsplitter.gui import SongEntry
+
+    stem = tmp_path / "vocals.wav"
+    stem.write_bytes(b"x")
+    song = SongEntry(tmp_path / "song.wav")  # original moved away
+    song.state = "done"
+    song.result = eng.Result({"vocals": stem}, {"vocals"}, 44100)
+    song.folder = tmp_path
+    window.songs = [song]
+    window._save_earlier_splits()
+    assert json.loads(window.settings.value("earlier_splits"))[0]["path"] == str(song.path)
+
+    window.songs = []
+    window.queue.clear()
+    window._restore_earlier_splits()
+    assert len(window.songs) == 1
+    # Only the original moved, so the split still opens as done.
+    assert window.songs[0].state == "done"
+    assert window.songs[0].result.stems == {"vocals": stem}
+
+    stem.unlink()
+    window.songs = []
+    window.queue.clear()
+    window._restore_earlier_splits()
+    # Missing stems keep the entry, marked unavailable.
+    assert window.songs[0].state == "unavailable"
