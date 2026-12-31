@@ -335,7 +335,7 @@ class MainWindow(QMainWindow):
         self.clock = QTimer(self)
         self.clock.setInterval(1000)
         self.clock.timeout.connect(self._show_progress)
-        self.show_song(-1)
+        self.show_song(0 if self.songs else -1)
         self._apply_mix()
 
     # -- UI -----------------------------------------------------------------------
@@ -861,7 +861,7 @@ class MainWindow(QMainWindow):
             self._remove([r])
 
     def _finished_rows(self) -> list[int]:
-        return [i for i, s in enumerate(self.songs) if s.state == "done"]
+        return [i for i, s in enumerate(self.songs) if s.state in ("done", "unavailable") ]
 
     def remove_finished(self):
         self._remove(self._finished_rows())
@@ -876,6 +876,7 @@ class MainWindow(QMainWindow):
             self.queue.takeItem(r)
             del self.songs[r]
         self.queue.blockSignals(False)
+        self._save_earlier_splits()
         # The worker counts its songs by their place in this list, so a removed one leaves a gap.
         self.running_indices = [None if i is None or i in rows else i - sum(r < i for r in rows)
                                 for i in self.running_indices]
@@ -1041,6 +1042,7 @@ class MainWindow(QMainWindow):
         self.overviews.forget(res.stems.values())
         s.result = res
         s.mix = {}
+        self._save_earlier_splits()
         s.set("done", "")
         self._refresh_item(i)
         self.log_view.appendPlainText(f"{s.path.name}: leftover {res.residual_db:.0f} dB relative to the song")
@@ -1243,7 +1245,7 @@ class MainWindow(QMainWindow):
             self.overviews.request(t.path)
 
     def _load_player(self):
-        paths = {t.name: t.path for t in self.tracks if t.path}
+        paths = {t.name: t.path for t in self.tracks if t.path and t.path.is_file()}
         song = paths.get("original")
         if song and not _libsndfile_reads(song):       # M4A, AAC...: play a decoded copy instead
             if not song.exists():                      # gone: left out, as before
